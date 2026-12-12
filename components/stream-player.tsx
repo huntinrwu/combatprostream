@@ -39,6 +39,10 @@ declare global {
   }
 }
 
+// Measured: the embedded player's own pause button stays up about 4 seconds
+// after playback starts.
+const REVEAL_AFTER_MS = 4500;
+const ENDED = 0;
 const PLAYING = 1;
 const BUFFERING = 3;
 const VOLUME_KEY = "cps:volume";
@@ -85,6 +89,10 @@ export function StreamPlayer({ videoId }: { videoId: string }) {
   const [playing, setPlaying] = useState(false);
   const [started, setStarted] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [ended, setEnded] = useState(false);
+  // True once the picture is safe to show (see REVEAL_AFTER_MS).
+  const [revealed, setRevealed] = useState(false);
+  const revealTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Browsers only allow autoplay with the sound off, so every viewer starts
   // muted and turns the sound on with one tap.
   const [muted, setMuted] = useState(true);
@@ -124,6 +132,13 @@ export function StreamPlayer({ videoId }: { videoId: string }) {
         events: {
           onReady: () => {
             if (cancelled) return;
+            // Keep the keyboard and screen readers out of the embedded player.
+            const iframe = mountRef.current?.querySelector("iframe");
+            if (iframe) {
+              iframe.title = "Live stream";
+              iframe.tabIndex = -1;
+              iframe.setAttribute("aria-hidden", "true");
+            }
             playerRef.current?.setVolume(startVolume);
             playerRef.current?.playVideo();
             setVolume(startVolume);
@@ -133,7 +148,18 @@ export function StreamPlayer({ videoId }: { videoId: string }) {
             if (cancelled) return;
             const isPlaying = e.data === PLAYING || e.data === BUFFERING;
             setPlaying(isPlaying);
-            if (e.data === PLAYING) setStarted(true);
+            setEnded(e.data === ENDED);
+            if (e.data === PLAYING) {
+              setStarted(true);
+              // The embedded player flashes its own pause button for a few
+              // seconds whenever playback starts. Keep our cover up until
+              // that has gone.
+              revealTimer.current ??= setTimeout(() => setRevealed(true), REVEAL_AFTER_MS);
+            } else if (!isPlaying) {
+              if (revealTimer.current) clearTimeout(revealTimer.current);
+              revealTimer.current = null;
+              setRevealed(false);
+            }
           },
           onError: (e) => {
             console.warn("[stream] YouTube player error", e.data);
@@ -145,6 +171,8 @@ export function StreamPlayer({ videoId }: { videoId: string }) {
 
     return () => {
       cancelled = true;
+      if (revealTimer.current) clearTimeout(revealTimer.current);
+      revealTimer.current = null;
       playerRef.current?.destroy();
       playerRef.current = null;
     };
@@ -298,23 +326,46 @@ export function StreamPlayer({ videoId }: { videoId: string }) {
         !barVisible && "cursor-none",
       )}
     >
-      {/* YouTube's own player, with its buttons switched off. */}
-      <div ref={mountRef} className="absolute inset-0 [&>iframe]:size-full" />
+      {/* The embedded player, with its buttons switched off. It is made much
+          taller than the frame: the picture stays centred and exactly fills
+          the frame, while the provider's title bar (top) and logo and links
+          (bottom) land in the cropped-off parts. It never receives clicks. */}
+      <div
+        ref={mountRef}
+        className="pointer-events-none absolute inset-x-0 -top-[400px] -bottom-[400px] [&>iframe]:size-full"
+      />
 
-      {/* Catches taps so they drive our controls instead of YouTube's. */}
+      {/* Catches every tap and right-click, so nothing reaches the player. */}
       <button
         type="button"
         aria-label={playing ? "Pause" : "Play"}
         onClick={togglePlay}
         onDoubleClick={toggleFullscreen}
+        onContextMenu={(e) => e.preventDefault()}
         className="absolute inset-0 size-full cursor-[inherit] outline-none"
       />
+
+      {/* Whenever the picture isn't moving, the provider would show its own
+          screen (thumbnail, play button, suggested videos). Cover it. */}
+      {!failed && !revealed ? (
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black text-white">
+          {ended ? (
+            <p className="font-medium">The stream has ended.</p>
+          ) : ready && !playing ? (
+            <span className="flex size-16 items-center justify-center rounded-full bg-white/15">
+              <Play className="size-7 translate-x-0.5" aria-hidden />
+            </span>
+          ) : (
+            <p className="text-sm text-white/60">Connecting…</p>
+          )}
+        </div>
+      ) : null}
 
       {failed ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black px-6 text-center">
           <p className="font-medium text-white">The stream can&apos;t be played here.</p>
           <p className="text-sm text-white/60">
-            It may not have started yet, or embedding is turned off for this broadcast.
+            It may not have started yet. Try again in a moment.
           </p>
         </div>
       ) : null}
