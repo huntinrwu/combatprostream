@@ -1,9 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { SendHorizontal } from "lucide-react";
+import { SendHorizontal, Smile } from "lucide-react";
 
-import { BODY_MAX, MESSAGE_COLUMNS, NAME_MAX, cleanText, nameProblem, type ChatMessage } from "@/lib/chat";
+import {
+  BODY_MAX,
+  MESSAGE_COLUMNS,
+  NAME_MAX,
+  QUICK_EMOJI,
+  cleanText,
+  isEmojiOnly,
+  nameProblem,
+  type ChatMessage,
+} from "@/lib/chat";
 import { browserClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
 
@@ -66,7 +75,24 @@ export function StreamChat({ streamId, className }: { streamId: string; classNam
   const [error, setError] = useState<string | null>(null);
   const name = useSyncExternalStore(subscribeName, readName, () => "");
 
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+
+  // Drops the emoji where the typing cursor is (or at the end).
+  function addEmoji(emoji: string) {
+    const input = inputRef.current;
+    const focused = input !== null && document.activeElement === input;
+    const start = focused ? (input.selectionStart ?? draft.length) : draft.length;
+    const end = focused ? (input.selectionEnd ?? start) : start;
+    const next = draft.slice(0, start) + emoji + draft.slice(end);
+    if (next.length > BODY_MAX) return;
+    setDraft(next);
+    if (focused) {
+      const caret = start + emoji.length;
+      requestAnimationFrame(() => input.setSelectionRange(caret, caret));
+    }
+  }
   const atBottom = useRef(true);
 
   useEffect(() => {
@@ -170,6 +196,7 @@ export function StreamChat({ streamId, className }: { streamId: string; classNam
         prev.some((m) => m.id === message.id) ? prev : [...prev, message].slice(-KEEP),
       );
       setDraft("");
+      setPickerOpen(false);
     } catch {
       setError("Your message wasn't sent. Check your connection and try again.");
     } finally {
@@ -205,7 +232,14 @@ export function StreamChat({ streamId, className }: { streamId: string; classNam
         {messages.map((m) => (
           <p key={m.id} className="leading-snug break-words">
             <span className={cn("font-semibold", nameColor(m.name))}>{m.name}</span>{" "}
-            <span className="text-foreground/90">{m.body}</span>
+            <span
+              className={cn(
+                "text-foreground/90",
+                isEmojiOnly(m.body) && "align-middle text-2xl leading-none",
+              )}
+            >
+              {m.body}
+            </span>
           </p>
         ))}
       </div>
@@ -219,8 +253,39 @@ export function StreamChat({ streamId, className }: { streamId: string; classNam
 
         {name ? (
           <>
+            {pickerOpen ? (
+              <div className="mb-2 grid grid-cols-8 gap-0.5">
+                {QUICK_EMOJI.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    aria-label={`Add ${emoji}`}
+                    // Don't take focus: the phone keyboard stays as it was.
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={() => addEmoji(emoji)}
+                    className="flex aspect-square items-center justify-center rounded-md text-xl outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-90"
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <form onSubmit={send} className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-label={pickerOpen ? "Hide emoji" : "Show emoji"}
+                aria-expanded={pickerOpen}
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => setPickerOpen((open) => !open)}
+                className={cn(
+                  "flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50",
+                  pickerOpen && "bg-muted text-foreground",
+                )}
+              >
+                <Smile className="size-5" />
+              </button>
               <input
+                ref={inputRef}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 maxLength={BODY_MAX}
