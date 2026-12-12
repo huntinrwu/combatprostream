@@ -181,11 +181,11 @@ export function StreamChat({ streamId, className }: { streamId: string; classNam
     <section
       aria-label="Live chat"
       className={cn(
-        "flex min-h-0 flex-col overflow-hidden bg-card sm:rounded-xl sm:ring-1 sm:ring-border",
+        "flex min-h-0 flex-col overflow-hidden border-t border-border bg-card lg:rounded-xl lg:border-t-0 lg:ring-1 lg:ring-border",
         className,
       )}
     >
-      <h2 className="shrink-0 border-b border-border px-4 py-2.5 text-sm font-semibold">
+      <h2 className="hidden shrink-0 border-b border-border px-4 py-2.5 text-sm font-semibold lg:block">
         Live chat
       </h2>
 
@@ -210,7 +210,7 @@ export function StreamChat({ streamId, className }: { streamId: string; classNam
         ))}
       </div>
 
-      <div className="shrink-0 border-t border-border p-3">
+      <div className="shrink-0 border-t border-border p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {error ? (
           <p role="alert" className="mb-2 text-xs text-destructive">
             {error}

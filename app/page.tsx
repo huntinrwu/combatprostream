@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Radio } from "lucide-react";
 
 import { AutoRefresh } from "@/components/auto-refresh";
@@ -7,15 +8,33 @@ import { StreamPlayer } from "@/components/stream-player";
 import { cn } from "@/lib/utils";
 import { getLiveStream } from "@/lib/streams";
 
-// Always ask the database: what is live changes without a deploy.
-export const dynamic = "force-dynamic";
+// The page is the same for every viewer, so it is rebuilt at most once every
+// 10 seconds and shared, instead of asking the database for each person.
+// Going live, ending, and a new bout all show up within that window.
+export const revalidate = 10;
+
+// Browser tab: the two fighters when a bout is on, otherwise the event.
+export async function generateMetadata(): Promise<Metadata> {
+  const live = await getLiveStream();
+  if (live?.matchup) return { title: `${live.matchup.red} vs ${live.matchup.blue}` };
+  if (live?.title) return { title: live.title };
+  return {};
+}
 
 export default async function WatchPage() {
   const live = await getLiveStream();
   const chatId = live?.chat ? live.id : null;
+  const matchup = live?.matchup ?? null;
 
   return (
-    <>
+    // With chat on a phone the page is one fixed screen: video on top, chat
+    // filling the rest, nothing to scroll past. On a wide screen it flows.
+    <div
+      className={cn(
+        "flex flex-1 flex-col",
+        chatId && "h-dvh overflow-hidden lg:h-auto lg:overflow-visible",
+      )}
+    >
       <AutoRefresh />
       <SiteHeader>
         {live ? (
@@ -28,24 +47,49 @@ export default async function WatchPage() {
 
       <main
         className={cn(
-          "mx-auto flex w-full flex-1 flex-col px-0 pb-10 sm:px-6",
-          chatId ? "max-w-[1500px]" : "max-w-6xl",
+          "mx-auto flex min-h-0 w-full flex-1 flex-col px-0 sm:px-6 lg:pb-10 phone-landscape:px-0",
+          chatId ? "max-w-[1500px]" : "max-w-6xl pb-10 phone-landscape:pb-0",
         )}
       >
         {live ? (
-          <div className={cn("grid gap-4", chatId && "lg:grid-cols-[minmax(0,1fr)_22rem]")}>
-            <div className="min-w-0">
-              <StreamPlayer key={live.videoId} videoId={live.videoId} />
-              {live.title ? (
-                <h1 className="mt-4 px-4 font-heading text-xl font-semibold tracking-tight sm:px-0 sm:text-2xl">
-                  {live.title}
-                </h1>
+          <div
+            className={cn(
+              "flex min-h-0 flex-1 flex-col lg:flex-none",
+              chatId && "lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-4",
+            )}
+          >
+            <div className="min-w-0 shrink-0">
+              <StreamPlayer key={live.videoId} videoId={live.videoId} matchup={matchup} />
+              {live.title || matchup ? (
+                <div className="px-4 py-2.5 sm:px-0 lg:pt-4 phone-landscape:hidden">
+                  {live.title ? (
+                    <h1 className="truncate font-heading text-base font-semibold tracking-tight sm:text-xl lg:text-2xl">
+                      {live.title}
+                    </h1>
+                  ) : null}
+                  {matchup ? (
+                    <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground lg:mt-1 lg:text-base">
+                      <span className="flex items-center gap-1.5 font-medium text-foreground">
+                        <span className="size-2 rounded-full bg-red-500" />
+                        {matchup.red}
+                      </span>
+                      <span>vs</span>
+                      <span className="flex items-center gap-1.5 font-medium text-foreground">
+                        <span className="size-2 rounded-full bg-blue-500" />
+                        {matchup.blue}
+                      </span>
+                      {matchup.weightClass ? (
+                        <span className="capitalize">· {matchup.weightClass}</span>
+                      ) : null}
+                    </p>
+                  ) : null}
+                </div>
               ) : null}
             </div>
             {chatId ? (
-              // Beside the video on a wide screen, the chat is exactly as tall
-              // as the column; below it on a phone, it gets a fixed height.
-              <div className="relative h-[26rem] lg:h-auto lg:min-h-[24rem]">
+              // Phone: takes whatever height is left under the video.
+              // Wide screen: beside the video, exactly as tall as that column.
+              <div className="relative min-h-0 flex-1 lg:min-h-[24rem] lg:flex-none phone-landscape:hidden">
                 <StreamChat key={chatId} streamId={chatId} className="absolute inset-0" />
               </div>
             ) : null}
@@ -62,6 +106,6 @@ export default async function WatchPage() {
           </div>
         )}
       </main>
-    </>
+    </div>
   );
 }

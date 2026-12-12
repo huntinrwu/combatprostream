@@ -2,7 +2,7 @@ import Link from "next/link";
 
 export function SiteHeader({ children }: { children?: React.ReactNode }) {
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-4 px-4 sm:px-6">
+    <header className="flex h-12 shrink-0 items-center sm:h-14 phone-landscape:hidden justify-between gap-4 px-4 sm:px-6">
       <Link href="/" className="flex items-center gap-2.5">
         <svg viewBox="0 0 32 32" aria-hidden className="size-7 text-white">
           <path

@@ -79,11 +79,19 @@ type FullscreenDoc = Document & {
   webkitExitFullscreen?: () => void;
 };
 
-export function StreamPlayer({ videoId }: { videoId: string }) {
+export function StreamPlayer({
+  videoId,
+  matchup,
+}: {
+  videoId: string;
+  matchup?: { red: string; blue: string } | null;
+}) {
   const frameRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YTPlayer | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touch = useRef(false);
+  const controlsWereShown = useRef(false);
 
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -101,7 +109,7 @@ export function StreamPlayer({ videoId }: { videoId: string }) {
   // Phones without a real fullscreen mode (iPhone) get the player stretched
   // over the whole page instead.
   const [fillPage, setFillPage] = useState(false);
-  const [controlsShown, setControlsShown] = useState(true);
+  const [controlsShown, setControlsShown] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -254,6 +262,17 @@ export function StreamPlayer({ videoId }: { videoId: string }) {
     showControls();
   }, [muted, volume, showControls]);
 
+  // With a mouse, clicking the picture pauses and plays. On a touch screen
+  // that would pause the fight every time someone taps to find the controls,
+  // so a tap only shows them (or hides them again); pausing is the button.
+  const tapPicture = () => {
+    if (!touch.current || !playing) return togglePlay();
+    if (controlsWereShown.current) {
+      if (hideTimer.current) clearTimeout(hideTimer.current);
+      setControlsShown(false);
+    }
+  };
+
   const toggleFullscreen = useCallback(() => {
     const el = frameRef.current as FullscreenEl | null;
     const doc = document as FullscreenDoc;
@@ -317,12 +336,16 @@ export function StreamPlayer({ videoId }: { videoId: string }) {
     <div
       ref={frameRef}
       onPointerMove={showControls}
-      onPointerDown={showControls}
+      onPointerDown={(e) => {
+        touch.current = e.pointerType === "touch";
+        controlsWereShown.current = controlsShown && playing;
+        showControls();
+      }}
       className={cn(
         "group relative w-full overflow-hidden bg-black select-none",
         isFull
           ? "fixed inset-0 z-50 h-dvh"
-          : "aspect-video sm:rounded-xl sm:ring-1 sm:ring-white/10",
+          : "aspect-video sm:rounded-xl sm:ring-1 sm:ring-white/10 phone-landscape:aspect-auto phone-landscape:h-dvh phone-landscape:rounded-none phone-landscape:ring-0",
         !barVisible && "cursor-none",
       )}
     >
@@ -332,14 +355,22 @@ export function StreamPlayer({ videoId }: { videoId: string }) {
           (bottom) land in the cropped-off parts. It never receives clicks. */}
       <div
         ref={mountRef}
-        className="pointer-events-none absolute inset-x-0 -top-[400px] -bottom-[400px] [&>iframe]:size-full"
+        className={cn(
+          "pointer-events-none absolute -top-[400px] -bottom-[400px] [&>iframe]:size-full",
+          // The crop only works while the player is no wider than 16:9. When
+          // the frame is the whole screen and wider than that (a phone held
+          // sideways, an ultrawide monitor), keep the player 16:9 and centred.
+          isFull
+            ? "left-1/2 w-[min(100%,calc(100dvh*16/9))] -translate-x-1/2"
+            : "inset-x-0 phone-landscape:inset-x-auto phone-landscape:left-1/2 phone-landscape:w-[min(100%,calc(100dvh*16/9))] phone-landscape:-translate-x-1/2",
+        )}
       />
 
       {/* Catches every tap and right-click, so nothing reaches the player. */}
       <button
         type="button"
         aria-label={playing ? "Pause" : "Play"}
-        onClick={togglePlay}
+        onClick={tapPicture}
         onDoubleClick={toggleFullscreen}
         onContextMenu={(e) => e.preventDefault()}
         className="absolute inset-0 size-full cursor-[inherit] outline-none"
@@ -367,6 +398,25 @@ export function StreamPlayer({ videoId }: { videoId: string }) {
           <p className="text-sm text-white/60">
             It may not have started yet. Try again in a moment.
           </p>
+        </div>
+      ) : null}
+
+      {/* Who is fighting. Sits in the corner above the controls, shows for a
+          few seconds when the picture appears or the bout changes, then
+          fades; it comes back whenever the controls are showing. */}
+      {matchup && revealed && !failed ? (
+        <div
+          key={`${matchup.red}|${matchup.blue}`}
+          className={cn(
+            "pointer-events-none absolute bottom-16 left-3 flex max-w-[calc(100%-1.5rem)] animate-[cps-show-then-hide_12s_ease_forwards] items-center gap-2 rounded-md bg-black/65 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-sm sm:left-4 sm:text-sm",
+            barVisible && "opacity-100!",
+          )}
+        >
+          <span className="size-2 shrink-0 rounded-full bg-red-500" />
+          <span className="truncate">{matchup.red}</span>
+          <span className="shrink-0 font-normal text-white/60">vs</span>
+          <span className="size-2 shrink-0 rounded-full bg-blue-500" />
+          <span className="truncate">{matchup.blue}</span>
         </div>
       ) : null}
 
@@ -409,7 +459,7 @@ export function StreamPlayer({ videoId }: { videoId: string }) {
           style={{
             background: `linear-gradient(to right, #fff ${shownVolume}%, rgb(255 255 255 / 0.35) ${shownVolume}%)`,
           }}
-          className="h-1 w-24 cursor-pointer appearance-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white/70 sm:w-32 [&::-moz-range-thumb]:size-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white [&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white"
+          className="h-1 w-16 cursor-pointer appearance-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white/70 sm:w-32 [&::-moz-range-thumb]:size-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white [&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white"
         />
 
         <span className="ml-3 flex items-center gap-1.5 text-xs font-semibold tracking-wide">

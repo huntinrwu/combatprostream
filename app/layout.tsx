@@ -14,6 +14,9 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  // Android: the on-screen keyboard shrinks the page, so the video and the
+  // chat box both stay in view while typing.
+  interactiveWidget: "resizes-content",
   themeColor: "#0a0a0a",
 };
 

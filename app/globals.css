@@ -159,3 +159,17 @@
     padding-top: 0;
   }
 }
+
+/* A phone held sideways: too short for anything but the video. */
+@custom-variant phone-landscape (@media (orientation: landscape) and (max-height: 500px));
+
+/* The fighter names on the video: shown for a while, then they fade away. */
+@keyframes cps-show-then-hide {
+  0%,
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
