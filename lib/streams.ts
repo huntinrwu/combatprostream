@@ -29,6 +29,10 @@ export type EventStream = {
     slug: string;
     date: string | null;
     place: string | null;
+    // The event is over (CombatPro marks it complete).
+    finished: boolean;
+    // Its public page on CombatPro: date, place, tickets, full details.
+    detailsUrl: string | null;
   };
   // The broadcast, when this event is streaming right now.
   live: { streamId: string | null; videoId: string; chat: boolean } | null;
@@ -67,6 +71,9 @@ type StreamRow = { id: string; youtube_video_id: string; chat_enabled?: boolean 
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PUBLIC_STATUSES = ["scheduled", "complete"];
+const COMBATPRO_URL = (
+  process.env.NEXT_PUBLIC_COMBATPRO_URL ?? "https://combatpro-coral.vercel.app"
+).replace(/\/+$/, "");
 
 function resultLine(b: BoutRow): string | null {
   if (!b.result) return null;
@@ -84,9 +91,10 @@ function resultLine(b: BoutRow): string | null {
 
 // Same rule as CombatPro's control room, so the stream follows the bout staff
 // are on: the one marked live, otherwise the first without a result.
-function buildCard(bouts: BoutRow[], liveBoutId: string | null): CardBout[] {
+function buildCard(bouts: BoutRow[], liveBoutId: string | null, over: boolean): CardBout[] {
   const live = liveBoutId ? bouts.find((b) => b.id === liveBoutId && !b.result) : undefined;
-  const next = live ? undefined : bouts.find((b) => !b.result);
+  // Once the event is over nothing is "up next", even a bout left unscored.
+  const next = live || over ? undefined : bouts.find((b) => !b.result);
   return bouts.map((b, i) => ({
     id: b.id,
     number: b.bout_order ?? i + 1,
@@ -136,7 +144,7 @@ export const getEventStream = cache(async (key: string): Promise<EventStream | n
   if (!stream && !PUBLIC_STATUSES.includes(event.status)) return null;
 
   const card = boutsRes.data
-    ? buildCard(boutsRes.data as unknown as BoutRow[], event.current_bout_id)
+    ? buildCard(boutsRes.data as unknown as BoutRow[], event.current_bout_id, event.status === "complete" && !stream)
     : null;
   const now = card?.find((b) => b.state === "live") ?? card?.find((b) => b.state === "next");
 
@@ -149,6 +157,11 @@ export const getEventStream = cache(async (key: string): Promise<EventStream | n
       place: [event.venue, [event.city, event.state].filter(Boolean).join(", ")]
         .filter(Boolean)
         .join(" · ") || null,
+      finished: event.status === "complete",
+      detailsUrl:
+        event.slug && PUBLIC_STATUSES.includes(event.status)
+          ? `${COMBATPRO_URL}/e/${event.slug}`
+          : null,
     },
     live: stream
       ? {

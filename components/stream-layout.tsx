@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -24,6 +24,18 @@ export function StreamLayout({
   const [tab, setTab] = useState<Tab>(chat ? "chat" : "card");
   const both = Boolean(chat && card);
   const shown: Tab = !chat ? "card" : !card ? "chat" : tab;
+
+  // Phone: opening the fight card lands on the bout in the ring (or the next
+  // one), not at bout 1 of a long card. On a wide screen the card isn't a
+  // scrolling box, so this does nothing there.
+  const cardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = cardRef.current;
+    const row = box?.querySelector<HTMLElement>("[data-current]");
+    if (shown !== "card" || !box || !row) return;
+    const offset = row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    box.scrollTop += offset - (box.clientHeight - row.clientHeight) / 2;
+  }, [shown]);
 
   return (
     <div
@@ -72,6 +84,7 @@ export function StreamLayout({
 
       {card ? (
         <div
+          ref={cardRef}
           className={cn(
             "min-h-0 flex-1 overflow-y-auto overscroll-contain lg:col-start-1 lg:row-start-2 lg:block lg:flex-none lg:overflow-visible phone-landscape:hidden",
             shown !== "card" && "hidden",

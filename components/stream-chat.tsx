@@ -162,6 +162,18 @@ export function StreamChat({ streamId, className }: { streamId: string; classNam
     if (list && atBottom.current) list.scrollTop = list.scrollHeight;
   }, [messages]);
 
+  // Stay on the newest message when the list changes size: the phone keyboard
+  // opening, the emoji row appearing, or coming back from the Fight card tab.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const observer = new ResizeObserver(() => {
+      if (atBottom.current) list.scrollTop = list.scrollHeight;
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
+
   function join(e: React.FormEvent) {
     e.preventDefault();
     const next = cleanText(nameDraft, NAME_MAX);
@@ -287,7 +299,10 @@ export function StreamChat({ streamId, className }: { streamId: string; classNam
               <input
                 ref={inputRef}
                 value={draft}
-                onChange={(e) => setDraft(e.target.value)}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  if (error) setError(null);
+                }}
                 maxLength={BODY_MAX}
                 placeholder="Send a message"
                 aria-label="Message"
@@ -312,7 +327,7 @@ export function StreamChat({ streamId, className }: { streamId: string; classNam
                   setNameDraft(name);
                   saveName("");
                 }}
-                className="underline underline-offset-2 hover:text-foreground"
+                className="-m-2 p-2 underline underline-offset-2 hover:text-foreground"
               >
                 change
               </button>
@@ -322,7 +337,10 @@ export function StreamChat({ streamId, className }: { streamId: string; classNam
           <form onSubmit={join} className="flex items-center gap-2">
             <input
               value={nameDraft}
-              onChange={(e) => setNameDraft(e.target.value)}
+              onChange={(e) => {
+                setNameDraft(e.target.value);
+                if (error) setError(null);
+              }}
               maxLength={NAME_MAX}
               placeholder="Your name"
               aria-label="Your name"

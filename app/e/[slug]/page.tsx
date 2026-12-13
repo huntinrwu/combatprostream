@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Radio } from "lucide-react";
+import { ExternalLink, Radio } from "lucide-react";
 
 import { AutoRefresh } from "@/components/auto-refresh";
 import { FightCard } from "@/components/fight-card";
@@ -27,9 +27,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const data = await getEventStream((await params).slug);
   if (!data) return {};
   const { matchup, live, event } = data;
+  const title = live && matchup ? `${matchup.red} vs ${matchup.blue} · ${event.name}` : event.name;
+  const description = `Watch ${event.name} live.`;
   return {
-    title: live && matchup ? `${matchup.red} vs ${matchup.blue} · ${event.name}` : event.name,
-    description: `Watch ${event.name} live.`,
+    title,
+    description,
+    // What a shared link shows in messages and social apps.
+    openGraph: { type: "website", title, description, siteName: "CombatPro Stream" },
+    twitter: { card: "summary", title, description },
   };
 }
 
@@ -103,7 +108,7 @@ export default async function EventStreamPage({ params }: Props) {
           />
         ) : (
           <>
-            <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 bg-card px-6 text-center sm:rounded-xl sm:ring-1 sm:ring-border">
+            <div className="flex w-full flex-col items-center justify-center gap-2 bg-card px-6 py-10 text-center sm:aspect-video sm:py-0 sm:rounded-xl sm:ring-1 sm:ring-border">
               <Radio className="size-8 text-muted-foreground" aria-hidden />
               <h1 className="font-heading text-xl font-semibold tracking-tight sm:text-2xl">
                 {event.name}
@@ -112,9 +117,21 @@ export default async function EventStreamPage({ params }: Props) {
                 {[fmtDate(event.date), event.place].filter(Boolean).join(" · ")}
               </p>
               <p className="mt-2 max-w-sm text-sm text-muted-foreground">
-                The stream isn&apos;t live right now. Keep this page open and it starts here by
-                itself.
+                {event.finished
+                  ? "This event has finished and the stream has ended."
+                  : "The stream hasn't started yet. Keep this page open and it starts here by itself."}
               </p>
+              {event.detailsUrl ? (
+                <a
+                  href={event.detailsUrl}
+                  target="_blank"
+                  rel="noopener"
+                  className="mt-1 inline-flex h-10 items-center gap-1.5 rounded-lg border border-border px-4 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  Event details
+                  <ExternalLink className="size-3.5" aria-hidden />
+                </a>
+              ) : null}
             </div>
             {cardSection ? (
               <div className="mt-4">

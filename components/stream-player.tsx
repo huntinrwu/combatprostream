@@ -110,6 +110,8 @@ export function StreamPlayer({
   // over the whole page instead.
   const [fillPage, setFillPage] = useState(false);
   const [controlsShown, setControlsShown] = useState(false);
+  // Bumped by "Try again" to load the player afresh.
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -184,7 +186,7 @@ export function StreamPlayer({
       playerRef.current?.destroy();
       playerRef.current = null;
     };
-  }, [videoId]);
+  }, [videoId, attempt]);
 
   const showControls = useCallback(() => {
     setControlsShown(true);
@@ -395,9 +397,23 @@ export function StreamPlayer({
       {failed ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black px-6 text-center">
           <p className="font-medium text-white">The stream can&apos;t be played here.</p>
-          <p className="text-sm text-white/60">
-            It may not have started yet. Try again in a moment.
-          </p>
+          <p className="text-sm text-white/60">It may not have started yet.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setFailed(false);
+              setReady(false);
+              setStarted(false);
+              setPlaying(false);
+              setEnded(false);
+              setRevealed(false);
+              setMuted(true);
+              setAttempt((n) => n + 1);
+            }}
+            className="mt-3 inline-flex h-10 items-center rounded-lg bg-white px-4 text-sm font-semibold text-black outline-none hover:bg-white/90 focus-visible:ring-2 focus-visible:ring-white/70"
+          >
+            Try again
+          </button>
         </div>
       ) : null}
 
@@ -427,7 +443,8 @@ export function StreamPlayer({
           className="absolute top-4 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-black shadow-lg transition-transform hover:scale-105"
         >
           <VolumeX className="size-4" aria-hidden />
-          Tap for sound
+          <span className="pointer-fine:hidden">Tap for sound</span>
+          <span className="hidden pointer-fine:inline">Click for sound</span>
         </button>
       ) : null}
 
@@ -435,6 +452,8 @@ export function StreamPlayer({
         className={cn(
           "absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/85 to-transparent px-3 pt-10 pb-3 text-white transition-opacity duration-200 sm:px-4",
           barVisible ? "opacity-100" : "pointer-events-none opacity-0",
+          // Nothing to control when the stream can't be played.
+          failed && "hidden",
         )}
       >
         <ControlButton label={playing ? "Pause" : "Play"} onClick={togglePlay}>

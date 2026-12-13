@@ -19,6 +19,8 @@ export function FightCard({ bouts, className }: { bouts: CardBout[]; className?:
       {bouts.map((b) => (
         <li
           key={b.id}
+          // Lets the phone layout jump straight to the bout that matters.
+          data-current={b.state === "live" || b.state === "next" ? "" : undefined}
           className={cn(
             "flex items-start gap-3 px-4 py-3",
             b.state === "live" && "bg-red-500/10",

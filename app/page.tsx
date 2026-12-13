@@ -53,7 +53,7 @@ export default async function HomePage() {
         ) : testVideo ? (
           <StreamPlayer key={testVideo} videoId={testVideo} />
         ) : (
-          <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 bg-card px-6 text-center sm:rounded-xl sm:ring-1 sm:ring-border">
+          <div className="flex w-full flex-col items-center justify-center gap-3 bg-card px-6 py-10 text-center sm:aspect-video sm:py-0 sm:rounded-xl sm:ring-1 sm:ring-border">
             <Radio className="size-8 text-muted-foreground" aria-hidden />
             <h1 className="font-heading text-xl font-semibold tracking-tight">
               No fight is live right now
