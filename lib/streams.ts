@@ -67,7 +67,7 @@ type BoutRow = {
   blue: { full_name: string | null } | null;
 };
 
-type StreamRow = { id: string; youtube_video_id: string; chat_enabled?: boolean };
+type StreamRow = { id: string; youtube_video_id: string; chat_enabled: boolean };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PUBLIC_STATUSES = ["scheduled", "complete"];
@@ -125,7 +125,7 @@ export const getEventStream = cache(async (key: string): Promise<EventStream | n
   if (!event) return null;
 
   const [streamRes, boutsRes] = await Promise.all([
-    db.from("streams").select("*").eq("event_id", event.id).eq("is_live", true).maybeSingle<StreamRow>(),
+    db.from("streams").select("id, youtube_video_id, chat_enabled").eq("event_id", event.id).eq("is_live", true).maybeSingle<StreamRow>(),
     // Bouts stay private unless the promoter shows them publicly.
     event.public_bouts === true
       ? db
@@ -177,36 +177,32 @@ export const getEventStream = cache(async (key: string): Promise<EventStream | n
 
 export type LiveListing = { slug: string; name: string; place: string | null };
 
-// Every event streaming right now, for the home page.
+// Every event streaming right now, for the home page. One read: each live
+// stream comes back with its event.
 export async function listLiveEvents(): Promise<LiveListing[]> {
-  const db = createAdminClient();
-  const { data: streams, error } = await db
+  const { data, error } = await createAdminClient()
     .from("streams")
-    .select("event_id, started_at")
+    .select("started_at, event:events!inner(id, name, slug, venue, city, state)")
     .eq("is_live", true)
-    .not("event_id", "is", null)
     .order("started_at", { ascending: true });
   if (error) console.error("[streams] live list failed:", error.message);
-  const ids = (streams ?? []).map((s) => s.event_id as string);
-  if (ids.length === 0) return [];
 
-  const { data: events } = await db
-    .from("events")
-    .select("id, name, slug, venue, city, state")
-    .in("id", ids);
-  return ids.flatMap((id) => {
-    const e = (events ?? []).find((x) => x.id === id);
-    if (!e) return [];
-    return [
-      {
-        slug: (e.slug as string | null) ?? (e.id as string),
-        name: e.name as string,
-        place:
-          [e.venue, [e.city, e.state].filter(Boolean).join(", ")].filter(Boolean).join(" · ") ||
-          null,
-      },
-    ];
-  });
+  type Row = {
+    event: {
+      id: string;
+      name: string;
+      slug: string | null;
+      venue: string | null;
+      city: string | null;
+      state: string | null;
+    };
+  };
+  return ((data ?? []) as unknown as Row[]).map(({ event: e }) => ({
+    slug: e.slug ?? e.id,
+    name: e.name,
+    place:
+      [e.venue, [e.city, e.state].filter(Boolean).join(", ")].filter(Boolean).join(" · ") || null,
+  }));
 }
 
 // Local testing only: STREAM_FALLBACK_YOUTUBE_URL plays on the home page

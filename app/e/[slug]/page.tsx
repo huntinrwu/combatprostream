@@ -5,7 +5,7 @@ import { ExternalLink, Radio } from "lucide-react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { FightCard } from "@/components/fight-card";
 import { SiteHeader } from "@/components/site-header";
-import { StreamChat } from "@/components/stream-chat";
+import { StreamChatLazy } from "@/components/stream-chat-lazy";
 import { StreamLayout } from "@/components/stream-layout";
 import { StreamPlayer } from "@/components/stream-player";
 import { cn } from "@/lib/utils";
@@ -74,7 +74,8 @@ export default async function EventStreamPage({ params }: Props) {
         live && "h-dvh overflow-hidden lg:h-auto lg:overflow-visible",
       )}
     >
-      <AutoRefresh />
+      {/* A finished event rarely changes: check on it far less often. */}
+      <AutoRefresh seconds={event.finished && !live ? 120 : 20} />
       <SiteHeader>
         {live ? (
           <span className="flex items-center gap-1.5 rounded-full bg-red-600 px-2.5 py-1 text-xs font-semibold tracking-wide text-white">
@@ -101,7 +102,7 @@ export default async function EventStreamPage({ params }: Props) {
             }
             chat={
               chatId ? (
-                <StreamChat key={chatId} streamId={chatId} className="absolute inset-0" />
+                <StreamChatLazy streamId={chatId} className="absolute inset-0" />
               ) : null
             }
             card={cardSection}

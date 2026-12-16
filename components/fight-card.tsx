@@ -27,7 +27,7 @@ export function FightCard({ bouts, className }: { bouts: CardBout[]; className?:
             b.state === "done" && "text-muted-foreground",
           )}
         >
-          <span className="w-5 shrink-0 pt-0.5 text-right font-mono text-xs text-muted-foreground">
+          <span className="w-5 shrink-0 pt-0.5 text-right text-xs tabular-nums text-muted-foreground">
             {b.number}
           </span>
           <div className="min-w-0 flex-1">

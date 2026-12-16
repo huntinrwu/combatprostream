@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { preconnect } from "react-dom";
 import { Maximize, Minimize, Pause, Play, Volume1, Volume2, VolumeX } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -86,6 +87,10 @@ export function StreamPlayer({
   videoId: string;
   matchup?: { red: string; blue: string } | null;
 }) {
+  // Open the connection to the video provider while the page is still
+  // loading, so the picture starts sooner.
+  preconnect("https://www.youtube.com");
+
   const frameRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YTPlayer | null>(null);

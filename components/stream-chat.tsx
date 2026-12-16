@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { SendHorizontal, Smile } from "lucide-react";
 
 import {
@@ -65,6 +65,24 @@ function nameColor(name: string): string {
   for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
   return NAME_COLORS[Math.abs(hash) % NAME_COLORS.length];
 }
+
+// One chat line. Memoized: typing in the box or a new message arriving
+// re-draws only what changed, not every line on screen.
+const MessageLine = memo(function MessageLine({ name, body }: { name: string; body: string }) {
+  return (
+    <p className="leading-snug break-words">
+      <span className={cn("font-semibold", nameColor(name))}>{name}</span>{" "}
+      <span
+        className={cn(
+          "text-foreground/90",
+          isEmojiOnly(body) && "align-middle text-2xl leading-none",
+        )}
+      >
+        {body}
+      </span>
+    </p>
+  );
+});
 
 export function StreamChat({ streamId, className }: { streamId: string; className?: string }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -242,17 +260,7 @@ export function StreamChat({ streamId, className }: { streamId: string; classNam
           </p>
         ) : null}
         {messages.map((m) => (
-          <p key={m.id} className="leading-snug break-words">
-            <span className={cn("font-semibold", nameColor(m.name))}>{m.name}</span>{" "}
-            <span
-              className={cn(
-                "text-foreground/90",
-                isEmojiOnly(m.body) && "align-middle text-2xl leading-none",
-              )}
-            >
-              {m.body}
-            </span>
-          </p>
+          <MessageLine key={m.id} name={m.name} body={m.body} />
         ))}
       </div>
 

@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
 
   const db = createAdminClient();
   const [streamRes, blockRes, recentRes] = await Promise.all([
-    db.from("streams").select("*").eq("id", streamId).maybeSingle(),
+    db.from("streams").select("is_live, chat_enabled").eq("id", streamId).maybeSingle(),
     db.from("stream_chat_blocks").select("sender").eq("sender", sender).maybeSingle(),
     db
       .from("stream_messages")
