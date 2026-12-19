@@ -13,8 +13,8 @@ type YTPlayer = {
   mute(): void;
   unMute(): void;
   setVolume(volume: number): void;
-  seekTo(seconds: number, allowSeekAhead: boolean): void;
-  getDuration(): number;
+  loadVideoById(videoId: string): void;
+  getPlayerState(): number;
   destroy(): void;
 };
 type YTNamespace = {
@@ -46,6 +46,9 @@ const REVEAL_AFTER_MS = 4500;
 const ENDED = 0;
 const PLAYING = 1;
 const BUFFERING = 3;
+// A broadcast that has played and then breaks is rejoined this many times
+// before the viewer is told it can't be played.
+const MAX_RECOVERIES = 3;
 const VOLUME_KEY = "cps:volume";
 
 let apiPromise: Promise<YTNamespace> | null = null;
@@ -100,7 +103,13 @@ export function StreamPlayer({
 
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const [started, setStarted] = useState(false);
+  // True while the player is being put back on the live moment.
+  const [rejoining, setRejoining] = useState(false);
+  // The viewer pressed pause. Nothing restarts the picture behind their back.
+  const wantsPause = useRef(false);
+  const hasPlayed = useRef(false);
+  const recoveries = useRef(0);
+  const checkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [failed, setFailed] = useState(false);
   const [ended, setEnded] = useState(false);
   // True once the picture is safe to show (see REVEAL_AFTER_MS).
@@ -117,6 +126,39 @@ export function StreamPlayer({
   const [controlsShown, setControlsShown] = useState(false);
   // Bumped by "Try again" to load the player afresh.
   const [attempt, setAttempt] = useState(0);
+
+  // Puts the player on the live moment. Resuming a paused live broadcast
+  // plays from where it stopped (so the viewer is behind by however long they
+  // were away) and the player then breaks when that old stretch runs out;
+  // loading the broadcast again always lands on what is happening now.
+  const goLive = useCallback(() => {
+    const player = playerRef.current;
+    if (!player) return;
+    wantsPause.current = false;
+    if (revealTimer.current) clearTimeout(revealTimer.current);
+    revealTimer.current = null;
+    setRevealed(false);
+    setEnded(false);
+    setRejoining(true);
+    player.loadVideoById(videoId);
+
+    // A browser may refuse to start the picture with the sound on when the
+    // viewer hasn't just tapped. Start it silent instead: a live picture with
+    // "Tap for sound" beats a frozen one.
+    const check = (silenced: boolean) => {
+      const now = playerRef.current;
+      if (!now) return;
+      const state = now.getPlayerState();
+      if (state === PLAYING || state === BUFFERING) return;
+      if (silenced) return setRejoining(false);
+      now.mute();
+      setMuted(true);
+      now.loadVideoById(videoId);
+      checkTimer.current = setTimeout(() => check(true), 4000);
+    };
+    if (checkTimer.current) clearTimeout(checkTimer.current);
+    checkTimer.current = setTimeout(() => check(false), 4000);
+  }, [videoId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -165,11 +207,15 @@ export function StreamPlayer({
             setPlaying(isPlaying);
             setEnded(e.data === ENDED);
             if (e.data === PLAYING) {
-              setStarted(true);
+              hasPlayed.current = true;
+              setRejoining(false);
               // The embedded player flashes its own pause button for a few
               // seconds whenever playback starts. Keep our cover up until
               // that has gone.
-              revealTimer.current ??= setTimeout(() => setRevealed(true), REVEAL_AFTER_MS);
+              revealTimer.current ??= setTimeout(() => {
+                recoveries.current = 0;
+                setRevealed(true);
+              }, REVEAL_AFTER_MS);
             } else if (!isPlaying) {
               if (revealTimer.current) clearTimeout(revealTimer.current);
               revealTimer.current = null;
@@ -178,7 +224,15 @@ export function StreamPlayer({
           },
           onError: (e) => {
             console.warn("[stream] YouTube player error", e.data);
-            if (!cancelled) setFailed(true);
+            if (cancelled) return;
+            // It was playing and broke: rejoin by itself rather than stop.
+            if (hasPlayed.current && recoveries.current < MAX_RECOVERIES) {
+              recoveries.current += 1;
+              goLive();
+            } else {
+              setRejoining(false);
+              setFailed(true);
+            }
           },
         },
       });
@@ -188,10 +242,52 @@ export function StreamPlayer({
       cancelled = true;
       if (revealTimer.current) clearTimeout(revealTimer.current);
       revealTimer.current = null;
+      if (checkTimer.current) clearTimeout(checkTimer.current);
+      checkTimer.current = null;
       playerRef.current?.destroy();
       playerRef.current = null;
     };
-  }, [videoId, attempt]);
+  }, [videoId, attempt, goLive]);
+
+  // Starts the player from nothing.
+  const rebuild = useCallback(() => {
+    wantsPause.current = false;
+    hasPlayed.current = false;
+    recoveries.current = 0;
+    setFailed(false);
+    setReady(false);
+    setPlaying(false);
+    setRejoining(false);
+    setEnded(false);
+    setRevealed(false);
+    setMuted(true);
+    setAttempt((n) => n + 1);
+  }, []);
+
+  // Coming back to the page. Browsers pause the picture while the tab or the
+  // app is in the background, so the viewer returns to a stopped player that
+  // is behind the fight. Put it straight back on the live moment.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      const player = playerRef.current;
+      if (!player || !hasPlayed.current || wantsPause.current) return;
+      const state = player.getPlayerState();
+      if (state === PLAYING || state === BUFFERING || state === ENDED) return;
+      goLive();
+    };
+    // Back/forward can bring the page back from the browser's memory with a
+    // player that no longer answers.
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) rebuild();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [goLive, rebuild]);
 
   const showControls = useCallback(() => {
     setControlsShown(true);
@@ -222,17 +318,17 @@ export function StreamPlayer({
   const togglePlay = useCallback(() => {
     const player = playerRef.current;
     if (!player) return;
-    if (playing) {
+    if (playing || rejoining) {
+      wantsPause.current = true;
+      if (checkTimer.current) clearTimeout(checkTimer.current);
+      setRejoining(false);
       player.pauseVideo();
     } else {
-      // Coming back from a pause on a live broadcast: jump to the live moment
-      // instead of resuming minutes behind.
-      const end = player.getDuration();
-      if (started && end > 0) player.seekTo(end, true);
-      player.playVideo();
+      // Play after a pause always means "show me the fight as it is now".
+      goLive();
     }
     showControls();
-  }, [playing, started, showControls]);
+  }, [playing, rejoining, showControls, goLive]);
 
   const applyVolume = useCallback((next: number) => {
     const player = playerRef.current;
@@ -272,8 +368,9 @@ export function StreamPlayer({
   // With a mouse, clicking the picture pauses and plays. On a touch screen
   // that would pause the fight every time someone taps to find the controls,
   // so a tap only shows them (or hides them again); pausing is the button.
+  const active = playing || rejoining;
   const tapPicture = () => {
-    if (!touch.current || !playing) return togglePlay();
+    if (!touch.current || !active) return togglePlay();
     if (controlsWereShown.current) {
       if (hideTimer.current) clearTimeout(hideTimer.current);
       setControlsShown(false);
@@ -335,7 +432,7 @@ export function StreamPlayer({
   }, [togglePlay, toggleMute, toggleFullscreen, applyVolume, showControls, muted, volume]);
 
   const isFull = fullscreen || fillPage;
-  const barVisible = controlsShown || !playing;
+  const barVisible = controlsShown || !active;
   const shownVolume = muted ? 0 : volume;
   const VolumeIcon = shownVolume === 0 ? VolumeX : shownVolume < 50 ? Volume1 : Volume2;
 
@@ -345,7 +442,7 @@ export function StreamPlayer({
       onPointerMove={showControls}
       onPointerDown={(e) => {
         touch.current = e.pointerType === "touch";
-        controlsWereShown.current = controlsShown && playing;
+        controlsWereShown.current = controlsShown && active;
         showControls();
       }}
       className={cn(
@@ -376,7 +473,7 @@ export function StreamPlayer({
       {/* Catches every tap and right-click, so nothing reaches the player. */}
       <button
         type="button"
-        aria-label={playing ? "Pause" : "Play"}
+        aria-label={active ? "Pause" : "Play"}
         onClick={tapPicture}
         onDoubleClick={toggleFullscreen}
         onContextMenu={(e) => e.preventDefault()}
@@ -389,7 +486,7 @@ export function StreamPlayer({
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black text-white">
           {ended ? (
             <p className="font-medium">The stream has ended.</p>
-          ) : ready && !playing ? (
+          ) : ready && !active ? (
             <span className="flex size-16 items-center justify-center rounded-full bg-white/15">
               <Play className="size-7 translate-x-0.5" aria-hidden />
             </span>
@@ -405,16 +502,7 @@ export function StreamPlayer({
           <p className="text-sm text-white/60">It may not have started yet.</p>
           <button
             type="button"
-            onClick={() => {
-              setFailed(false);
-              setReady(false);
-              setStarted(false);
-              setPlaying(false);
-              setEnded(false);
-              setRevealed(false);
-              setMuted(true);
-              setAttempt((n) => n + 1);
-            }}
+            onClick={rebuild}
             className="mt-3 inline-flex h-10 items-center rounded-lg bg-white px-4 text-sm font-semibold text-black outline-none hover:bg-white/90 focus-visible:ring-2 focus-visible:ring-white/70"
           >
             Try again
@@ -461,8 +549,8 @@ export function StreamPlayer({
           failed && "hidden",
         )}
       >
-        <ControlButton label={playing ? "Pause" : "Play"} onClick={togglePlay}>
-          {playing ? <Pause className="size-5" /> : <Play className="size-5" />}
+        <ControlButton label={active ? "Pause" : "Play"} onClick={togglePlay}>
+          {active ? <Pause className="size-5" /> : <Play className="size-5" />}
         </ControlButton>
 
         <ControlButton label={muted ? "Turn sound on" : "Mute"} onClick={toggleMute}>
